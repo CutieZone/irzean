@@ -1,25 +1,23 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    utils.url = "github:numtide/flake-utils";
-
-    rust-overlay = {
-      url = "github:oxalica/rust-overlay";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     crane.url = "github:ipetkov/crane";
-
     n2c = {
       url = "github:nlewo/nix2container/4f2437f6a1844b843b380d483087ae6d461240ee";
     };
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    rust-overlay = {
+      inputs.nixpkgs.follows = "nixpkgs";
+      url = "github:oxalica/rust-overlay";
+    };
+    utils.url = "github:numtide/flake-utils";
   };
 
   outputs = {
-    nixpkgs,
-    utils,
-    rust-overlay,
-    n2c,
     crane,
+    n2c,
+    nixpkgs,
+    rust-overlay,
+    utils,
     ...
   }:
     utils.lib.eachDefaultSystem (system: let
@@ -40,27 +38,26 @@
 
       cl = (crane.mkLib pkgs).overrideToolchain rust;
 
-      templateFilter = path: _type: builtins.match ".*\.jinja$" path != null;
-      styleFilter = path: _type: builtins.match ".*\.scss" path != null;
+      templateFilter = path: _type: builtins.match ".*.jinja$" path != null;
+      styleFilter = path: _type: builtins.match ".*.scss" path != null;
 
       mineOrCargo = path: type: (templateFilter path type) || (styleFilter path type) || (cl.filterCargoSources path type);
 
       src = pkgs.lib.cleanSourceWith {
-        src = ./.;
         filter = mineOrCargo;
         name = "sources";
+        src = ./.;
       };
 
       common = {
         inherit src;
+        cargoExtraArgs = "--locked --no-default-features --features production";
         nativeBuildInputs = with pkgs; [
           rust
           mold
           clang
           perl
         ];
-
-        cargoExtraArgs = "--locked --no-default-features --features production";
       };
 
       cargoArtifacts = cl.buildDepsOnly common;
@@ -71,6 +68,8 @@
       };
     in {
       devShells.default = pkgs.mkShell {
+        IRZEAN_CLONE_PATH = "/tmp/irzean-writings";
+        IRZEAN_PORT = "1339";
         nativeBuildInputs = with pkgs; [
           lldb
           just
@@ -85,30 +84,25 @@
           clang
           pkg-config
         ];
-
-        IRZEAN_PORT = "1339";
-        IRZEAN_CLONE_PATH = "/tmp/irzean-writings";
       };
 
       packages = {
         default = bin;
 
         dockerImage = pkgs.nix2container.buildImage {
-          name = "git.cutie.zone/lyssieth/irzean";
-          tag = "latest";
-
-          maxLayers = 20;
+          config = {
+            Cmd = ["${bin}/bin/irzean"];
+            Entrypoint = ["${pkgs.dumb-init}/bin/dumb-init" "--"];
+          };
           copyToRoot = pkgs.buildEnv {
             name = "root";
 
             paths = [bin pkgs.cacert pkgs.dumb-init];
             pathsToLink = ["/bin" "/etc"];
           };
-
-          config = {
-            Entrypoint = ["${pkgs.dumb-init}/bin/dumb-init" "--"];
-            Cmd = ["${bin}/bin/irzean"];
-          };
+          maxLayers = 20;
+          name = "git.cutie.zone/lyssieth/irzean";
+          tag = "latest";
         };
       };
     });
